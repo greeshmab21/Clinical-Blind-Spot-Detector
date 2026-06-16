@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clinical Blind-Spot Detector</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #0f1117;
+    color: #e2e8f0;
+    min-height: 100vh;
+  }
+
+  header {
+    background: #1a1d27;
+    border-bottom: 1px solid #2d3148;
+    padding: 16px 28px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  header .pulse {
+    width: 10px; height: 10px;
+    background: #ef4444;
+    border-radius: 50%;
+    display: none;
+    animation: pulse 1.2s infinite;
+  }
+  header .pulse.active { display: block; background: #22c55e; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(1.3); }
+  }
+
+  header h1 { font-size: 1.1rem; font-weight: 600; color: #f1f5f9; }
+  header .sub { font-size: 0.8rem; color: #64748b; margin-left: auto; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 0;
+    height: calc(100vh - 57px);
+  }
+
+  /* LEFT PANEL */
+  .left {
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid #2d3148;
+    overflow: hidden;
+  }
+
+  .toolbar {
+    padding: 14px 20px;
+    background: #13151f;
+    border-bottom: 1px solid #2d3148;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .btn {
+    padding: 8px 18px;
+    border-radius: 8px;
+    border: none;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-green { background: #16a34a; color: #fff; }
+  .btn-green:hover:not(:disabled) { background: #15803d; }
+  .btn-red { background: #dc2626; color: #fff; }
+  .btn-red:hover:not(:disabled) { background: #b91c1c; }
+  .btn-blue { background: #2563eb; color: #fff; }
+  .btn-blue:hover:not(:disabled) { background: #1d4ed8; }
+  .btn-ghost {
+    background: transparent;
+    color: #94a3b8;
+    border: 1px solid #334155;
+  }
+  .btn-ghost:hover:not(:disabled) { background: #1e293b; color: #e2e8f0; }
+
+  .session-badge {
+    font-size: 0.72rem;
+    color: #64748b;
+    margin-left: auto;
+    font-family: monospace;
+  }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    background: #13151f;
+    border-bottom: 1px solid #2d3148;
+  }
+  .tab {
+    padding: 10px 20px;
+    font-size: 0.83rem;
+    cursor: pointer;
+    color: #64748b;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+  }
+  .tab.active { color: #e2e8f0; border-bottom-color: #3b82f6; }
+  .tab:hover:not(.active) { color: #94a3b8; }
+
+  /* Transcript */
+  #transcript-panel {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 20px;
+    scroll-behavior: smooth;
+  }
+
+  .segment {
+    margin-bottom: 10px;
+    line-height: 1.6;
+    font-size: 0.88rem;
+    animation: fadein 0.3s ease;
+  }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
+
+  .segment .ts { color: #475569; font-size: 0.75rem; margin-right: 8px; font-family: monospace; }
+  .segment .text { color: #cbd5e1; }
+
+  .empty-state {
+    text-align: center;
+    color: #475569;
+    margin-top: 60px;
+    font-size: 0.9rem;
+  }
+  .empty-state .icon { font-size: 2.5rem; margin-bottom: 10px; }
+
+  /* Manual input */
+  #manual-panel {
+    flex: 1;
+    padding: 18px 20px;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  }
+  #manual-panel textarea {
+    flex: 1;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    color: #e2e8f0;
+    padding: 14px;
+    font-size: 0.88rem;
+    resize: none;
+    line-height: 1.6;
+    font-family: inherit;
+  }
+  #manual-panel textarea:focus { outline: none; border-color: #3b82f6; }
+  #manual-panel textarea::placeholder { color: #475569; }
+
+  /* Status bar */
+  .statusbar {
+    padding: 8px 20px;
+    background: #0d0f18;
+    border-top: 1px solid #2d3148;
+    font-size: 0.75rem;
+    color: #475569;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+  }
+  .statusbar .dot { width: 7px; height: 7px; border-radius: 50%; background: #334155; }
+  .statusbar .dot.green { background: #22c55e; }
+  .statusbar .dot.yellow { background: #eab308; }
+  .statusbar .dot.red { background: #ef4444; }
+
+  /* RIGHT PANEL */
+  .right {
+    overflow-y: auto;
+    background: #13151f;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .panel-section {
+    padding: 16px;
+    border-bottom: 1px solid #1e2538;
+  }
+
+  .panel-section h2 {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #475569;
+    margin-bottom: 12px;
+  }
+
+  /* Coverage cards */
+  .screening-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    margin-bottom: 6px;
+    background: #1a1d2e;
+    border: 1px solid #252941;
+    transition: border-color 0.3s;
+  }
+  .screening-card.covered { border-color: #166534; background: #0f2318; }
+  .screening-card.partial { border-color: #854d0e; background: #1c1508; }
+  .screening-card.missed  { border-color: #7f1d1d; background: #1c0909; }
+
+  .screening-icon {
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.75rem; font-weight: 700;
+    flex-shrink: 0;
+  }
+  .covered .screening-icon  { background: #14532d; color: #4ade80; }
+  .partial .screening-icon  { background: #713f12; color: #fbbf24; }
+  .missed  .screening-icon  { background: #7f1d1d; color: #f87171; }
+  .unknown .screening-icon  { background: #1e293b; color: #64748b; }
+
+  .screening-info { flex: 1; min-width: 0; }
+  .screening-name { font-size: 0.82rem; font-weight: 600; color: #e2e8f0; }
+  .screening-status { font-size: 0.72rem; color: #64748b; margin-top: 2px; }
+
+  .screening-prog {
+    width: 40px;
+    text-align: right;
+    font-size: 0.75rem;
+    font-family: monospace;
+    color: #64748b;
+  }
+  .covered .screening-prog { color: #4ade80; }
+  .partial .screening-prog { color: #fbbf24; }
+  .missed  .screening-prog { color: #f87171; }
+
+  /* Blind spot alerts */
+  .alert {
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    border-left: 3px solid;
+    animation: fadein 0.3s ease;
+    font-size: 0.82rem;
+  }
+  .alert.high   { background: #1c0909; border-color: #ef4444; }
+  .alert.medium { background: #1c1508; border-color: #eab308; }
+  .alert.low    { background: #0a1628; border-color: #3b82f6; }
+
+  .alert-header {
+    display: flex; align-items: center; gap: 6px;
+    margin-bottom: 4px;
+  }
+  .alert-badge {
+    font-size: 0.65rem; font-weight: 700;
+    padding: 2px 6px; border-radius: 4px;
+    text-transform: uppercase;
+  }
+  .high   .alert-badge { background: #7f1d1d; color: #fca5a5; }
+  .medium .alert-badge { background: #713f12; color: #fde68a; }
+  .low    .alert-badge { background: #1e3a5f; color: #93c5fd; }
+
+  .alert-title { font-weight: 600; color: #e2e8f0; font-size: 0.82rem; }
+  .alert-msg   { color: #94a3b8; line-height: 1.5; }
+
+  .no-alerts {
+    text-align: center; color: #334155; font-size: 0.82rem; padding: 20px 0;
+  }
+
+  /* Latency */
+  .latency-bar {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 0.75rem; color: #475569;
+  }
+  .latency-val { font-family: monospace; color: #94a3b8; font-size: 0.82rem; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="pulse" id="pulse"></div>
+  <h1>Clinical Blind-Spot Detector</h1>
+  <span class="sub" id="header-sub">Ready</span>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT: transcript / manual input -->
+  <div class="left">
+    <div class="toolbar">
+      <button class="btn btn-green" id="btn-start" onclick="startSession()">▶ Start Session</button>
+      <button class="btn btn-red"   id="btn-stop"  onclick="stopSession()" disabled>■ End Session</button>
+      <span class="session-badge" id="session-badge"></span>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" id="tab-live"   onclick="switchTab('live')">Live Transcript</div>
+      <div class="tab"        id="tab-manual" onclick="switchTab('manual')">Manual Input</div>
+    </div>
+
+    <div id="transcript-panel">
+      <div class="empty-state" id="empty-msg">
+        <div class="icon">🎙</div>
+        <div>Click <strong>Start Session</strong> to begin live transcription</div>
+        <div style="margin-top:6px;font-size:0.78rem">or switch to Manual Input to paste a transcript</div>
+      </div>
+    </div>
+
+    <div id="manual-panel">
+      <textarea id="manual-text" placeholder="Paste a clinical visit transcript here...
+Example:
+Doctor: How have you been feeling emotionally?
+Patient: Pretty depressed lately, very hopeless.
+Doctor: Are you having trouble sleeping?
+Patient: Yes, terrible insomnia."></textarea>
+      <button class="btn btn-blue" onclick="analyzeManual()">Analyze Transcript</button>
+    </div>
+
+    <div class="statusbar">
+      <div class="dot" id="status-dot"></div>
+      <span id="status-text">Disconnected</span>
+      <span style="margin-left:auto" id="char-count"></span>
+    </div>
+  </div>
+
+  <!-- RIGHT: coverage + alerts -->
+  <div class="right">
+
+    <div class="panel-section">
+      <h2>Screening Coverage</h2>
+      <div id="coverage-cards">
+        <!-- populated by JS -->
+      </div>
+    </div>
+
+    <div class="panel-section" style="flex:1">
+      <h2>Blind Spot Alerts</h2>
+      <div id="alerts-list">
+        <div class="no-alerts">No blind spots detected yet</div>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <div class="latency-bar">
+        <span>Last analysis</span>
+        <span class="latency-val" id="latency-val">—</span>
+        <span id="latency-unit"></span>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:8000';
+const WS  = 'ws://localhost:8000';
+
+const SCREENINGS = [
+  { id: 'PHQ-9',   name: 'PHQ-9',   full: 'Depression',  total: 9 },
+  { id: 'AUDIT-C', name: 'AUDIT-C', full: 'Alcohol Use', total: 3 },
+  { id: 'GAD-7',   name: 'GAD-7',   full: 'Anxiety',     total: 7 },
+  { id: 'CAGE',    name: 'CAGE',    full: 'Substance Use',total: 4 },
+];
+
+let ws = null;
+let sessionId = null;
+let activeTab = 'live';
+let transcriptText = '';
+
+// ── Init coverage cards ──────────────────────────────────────────────────────
+function initCards() {
+  const el = document.getElementById('coverage-cards');
+  el.innerHTML = SCREENINGS.map(s => `
+    <div class="screening-card unknown" id="card-${s.id}">
+      <div class="screening-icon" id="icon-${s.id}">${s.name.slice(0,3)}</div>
+      <div class="screening-info">
+        <div class="screening-name">${s.name}</div>
+        <div class="screening-status" id="status-${s.id}">${s.full} — not yet analyzed</div>
+      </div>
+      <div class="screening-prog" id="prog-${s.id}">—</div>
+    </div>
+  `).join('');
+}
+
+function updateCards(screenings) {
+  screenings.forEach(s => {
+    const card = document.getElementById('card-' + s.screening_id);
+    if (!card) return;
+    card.className = 'screening-card ' + s.status;
+    document.getElementById('icon-' + s.screening_id).textContent =
+      s.status === 'covered' ? '✓' : s.status === 'partial' ? '~' : '✗';
+    document.getElementById('status-' + s.screening_id).textContent =
+      s.status === 'covered' ? `Covered (${s.questions_covered}/${s.questions_total} questions)` :
+      s.status === 'partial' ? `Partial (${s.questions_covered}/${s.questions_total} questions)` :
+      `Missed — not discussed`;
+    document.getElementById('prog-' + s.screening_id).textContent =
+      `${s.questions_covered}/${s.questions_total}`;
+  });
+}
+
+function updateAlerts(blindSpots) {
+  const el = document.getElementById('alerts-list');
+  if (!blindSpots.length) {
+    el.innerHTML = '<div class="no-alerts">✓ All screenings covered</div>';
+    return;
+  }
+  el.innerHTML = blindSpots.map(b => `
+    <div class="alert ${b.severity}">
+      <div class="alert-header">
+        <span class="alert-badge">${b.severity}</span>
+        <span class="alert-title">${b.screening_id}</span>
+      </div>
+      <div class="alert-msg">${b.message}</div>
+    </div>
+  `).join('');
+}
+
+function updateLatency(ms) {
+  const el = document.getElementById('latency-val');
+  const unit = document.getElementById('latency-unit');
+  if (ms >= 1000) {
+    el.textContent = (ms / 1000).toFixed(1);
+    unit.textContent = 's';
+  } else {
+    el.textContent = Math.round(ms);
+    unit.textContent = 'ms';
+  }
+}
+
+// ── Tab switching ────────────────────────────────────────────────────────────
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById('transcript-panel').style.display = tab === 'live' ? 'block' : 'none';
+  document.getElementById('manual-panel').style.display     = tab === 'manual' ? 'flex' : 'none';
+  document.getElementById('tab-live').classList.toggle('active', tab === 'live');
+  document.getElementById('tab-manual').classList.toggle('active', tab === 'manual');
+}
+
+// ── Session lifecycle ────────────────────────────────────────────────────────
+async function startSession() {
+  // Create session
+  const res = await fetch(`${API}/sessions`, { method: 'POST' });
+  const data = await res.json();
+  sessionId = data.session_id;
+
+  document.getElementById('session-badge').textContent = `Session: ${sessionId.slice(0,8)}…`;
+  document.getElementById('btn-start').disabled = true;
+  document.getElementById('btn-stop').disabled  = false;
+  document.getElementById('empty-msg')?.remove();
+  document.getElementById('pulse').classList.add('active');
+  document.getElementById('header-sub').textContent = 'Recording';
+
+  setStatus('green', 'Connected — recording');
+  transcriptText = '';
+
+  // Connect WebSocket
+  ws = new WebSocket(`${WS}/ws/session/${sessionId}`);
+
+  ws.onopen = () => console.log('WS open');
+
+  ws.onmessage = (evt) => {
+    const msg = JSON.parse(evt.data);
+
+    if (msg.type === 'transcript') {
+      appendSegment(msg.text, msg.start);
+      transcriptText += ' ' + msg.text;
+      document.getElementById('char-count').textContent = `${transcriptText.length} chars`;
+    }
+    else if (msg.type === 'analysis') {
+      const r = msg.result;
+      updateCards(r.screenings);
+      updateAlerts(r.blind_spots);
+      if (r.latency_ms) updateLatency(r.latency_ms);
+    }
+    else if (msg.type === 'error') {
+      setStatus('red', 'Error: ' + msg.message);
+    }
+  };
+
+  ws.onclose = () => {
+    setStatus('yellow', 'Disconnected');
+    document.getElementById('pulse').classList.remove('active');
+    document.getElementById('header-sub').textContent = 'Session ended';
+  };
+}
+
+async function stopSession() {
+  if (ws) { ws.send(JSON.stringify({ type: 'stop' })); ws.close(); ws = null; }
+  if (sessionId) {
+    // Run final analysis
+    const res = await fetch(`${API}/sessions/${sessionId}/finalize`, { method: 'POST' });
+    if (res.ok) {
+      const data = await res.json();
+      updateCards(data.result.screenings);
+      updateAlerts(data.result.blind_spots);
+      if (data.result.latency_ms) updateLatency(data.result.latency_ms);
+    }
+    sessionId = null;
+  }
+  document.getElementById('btn-start').disabled = false;
+  document.getElementById('btn-stop').disabled  = true;
+  document.getElementById('session-badge').textContent = '';
+  document.getElementById('pulse').classList.remove('active');
+  document.getElementById('header-sub').textContent = 'Session ended';
+  setStatus('', 'Disconnected');
+}
+
+// ── Manual analysis ──────────────────────────────────────────────────────────
+async function analyzeManual() {
+  const text = document.getElementById('manual-text').value.trim();
+  if (!text) return;
+
+  setStatus('yellow', 'Analyzing…');
+  document.getElementById('header-sub').textContent = 'Analyzing…';
+
+  const res = await fetch(`${API}/analyze`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: text }),
+  });
+
+  if (!res.ok) {
+    setStatus('red', 'Server error');
+    return;
+  }
+
+  const data = await res.json();
+  updateCards(data.result.screenings);
+  updateAlerts(data.result.blind_spots);
+  if (data.result.latency_ms) updateLatency(data.result.latency_ms);
+
+  const missedCount = data.result.blind_spots.length;
+  setStatus('green', `Done — ${missedCount} blind spot${missedCount !== 1 ? 's' : ''} detected`);
+  document.getElementById('header-sub').textContent = 'Analysis complete';
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function appendSegment(text, startSec) {
+  const panel = document.getElementById('transcript-panel');
+  const div = document.createElement('div');
+  div.className = 'segment';
+  const ts = startSec !== undefined ? formatTime(startSec) : '';
+  div.innerHTML = `<span class="ts">${ts}</span><span class="text">${escHtml(text)}</span>`;
+  panel.appendChild(div);
+  panel.scrollTop = panel.scrollHeight;
+}
+
+function formatTime(sec) {
+  const m = Math.floor(sec / 60).toString().padStart(2, '0');
+  const s = Math.floor(sec % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function setStatus(color, text) {
+  const dot = document.getElementById('status-dot');
+  dot.className = 'dot' + (color ? ' ' + color : '');
+  document.getElementById('status-text').textContent = text;
+}
+
+// Allow pressing Enter+Ctrl in textarea to analyze
+document.addEventListener('DOMContentLoaded', () => {
+  initCards();
+  switchTab('live');
+  document.getElementById('manual-text').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.ctrlKey) analyzeManual();
+  });
+});
+</script>
+</body>
+</html>
